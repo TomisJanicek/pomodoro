@@ -62,6 +62,7 @@ struct TomatoTimerView: View {
         .accessibilityLabel("Zbývá \(timeText)")
         .accessibilityValue("\(Int(progress * 100)) procent")
     }
+
 }
 
 #Preview {

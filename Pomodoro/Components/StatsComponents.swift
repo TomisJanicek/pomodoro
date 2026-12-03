@@ -131,6 +131,7 @@ struct WeeklyHarvestChart: View {
 
 struct SessionRow: View {
     let session: FocusSession
+    var topicName: String? = nil
 
     var body: some View {
         HStack(spacing: 12) {
@@ -139,9 +140,15 @@ struct SessionRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(session.presetName)
                     .font(.subheadline.weight(.semibold))
-                Text(session.endDate, format: .relative(presentation: .named))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                HStack(spacing: 4) {
+                    Text(session.endDate, format: .relative(presentation: .named))
+                    if let topicName {
+                        Text("·")
+                        Text(topicName).foregroundStyle(Theme.leafDeep)
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
             }
             Spacer()
             Text(DurationText.minutes(session.minutes))

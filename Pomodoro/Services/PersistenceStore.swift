@@ -6,6 +6,9 @@ enum StorageKey: String {
     case sessions = "sessions.log"
     case settings = "app.settings"
     case timerSnapshot = "timer.snapshot"
+    case topics = "garden.topics"
+    case selectedTopic = "garden.selectedTopic"
+    case seenBadges = "badges.seen"
 }
 
 /// Abstraction over a key-value store so view models and stores are testable.

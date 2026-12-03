@@ -18,6 +18,16 @@ final class SessionLog {
         store.save(sessions, forKey: .sessions)
     }
 
+    /// Moves tomatoes to another garden bed (`nil` = no bed).
+    func assign(_ ids: Set<UUID>, to topicID: UUID?) {
+        var changed = false
+        for index in sessions.indices where ids.contains(sessions[index].id) && sessions[index].topicID != topicID {
+            sessions[index].topicID = topicID
+            changed = true
+        }
+        if changed { store.save(sessions, forKey: .sessions) }
+    }
+
     func removeAll() {
         sessions.removeAll()
         store.remove(forKey: .sessions)

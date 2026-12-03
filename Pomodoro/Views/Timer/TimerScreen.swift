@@ -13,6 +13,15 @@ struct TimerScreen: View {
                 )
                 .padding(.top, 8)
 
+                TopicMenu(
+                    topics: viewModel.topics,
+                    selected: viewModel.selectedTopic,
+                    tomatoCount: viewModel.gardenTomatoCount,
+                    onSelect: viewModel.selectTopic,
+                    onCreate: viewModel.newTopic
+                )
+                .padding(.top, 10)
+
                 Spacer(minLength: 12)
 
                 PhaseBadge(phase: viewModel.phase, tint: viewModel.accentColor)
@@ -58,6 +67,16 @@ struct TimerScreen: View {
             }
             .sensoryFeedback(trigger: viewModel.isRunning) { _, _ in
                 viewModel.hapticsEnabled ? .impact(weight: .medium) : nil
+            }
+            .sheet(item: $viewModel.topicDraft) { draft in
+                TopicEditorView(
+                    draft: draft,
+                    onSave: { viewModel.saveTopic($0) },
+                    onCancel: { viewModel.topicDraft = nil }
+                )
+            }
+            .sheet(item: $viewModel.celebratedBadge, onDismiss: viewModel.dismissCelebration) { badge in
+                BadgeCelebrationView(badge: badge) { viewModel.celebratedBadge = nil }
             }
             .confirmationDialog(
                 "Změnit odrůdu?",

@@ -16,10 +16,15 @@ final class TimerViewModel {
     private(set) var now = Date.now
     /// Preset waiting for a confirmation because the timer is in progress.
     var pendingPreset: TimerPreset?
+    /// Badge being celebrated right now (sheet).
+    var celebratedBadge: BadgeKind?
+    /// Garden bed being created or edited (sheet).
+    var topicDraft: TopicDraft?
 
     @ObservationIgnored private var activePresetID: UUID
     @ObservationIgnored private var focusStartedAt: Date?
     @ObservationIgnored private var tickTask: Task<Void, Never>?
+    @ObservationIgnored private var celebrationQueue: [BadgeKind] = []
 
     // MARK: - Dependencies
 
@@ -29,6 +34,10 @@ final class TimerViewModel {
     @ObservationIgnored private let notifications: NotificationScheduling
     @ObservationIgnored private let sound: SoundPlaying
     @ObservationIgnored private let store: PersistenceStore
+    @ObservationIgnored private let topicLibrary: TopicLibrary
+    @ObservationIgnored private let achievements: AchievementCenter
+    @ObservationIgnored private let liveActivity: LiveActivityControlling
+    @ObservationIgnored private let clock: () -> Date
 
     init(
         library: PresetLibrary,
@@ -36,7 +45,11 @@ final class TimerViewModel {
         settings: SettingsStore,
         notifications: NotificationScheduling,
         sound: SoundPlaying,
-        store: PersistenceStore
+        store: PersistenceStore,
+        topics: TopicLibrary,
+        achievements: AchievementCenter,
+        liveActivity: LiveActivityControlling = NoLiveActivity(),
+        clock: @escaping () -> Date = { .now }
     ) {
         self.library = library
         self.sessions = sessions
@@ -44,6 +57,11 @@ final class TimerViewModel {
         self.notifications = notifications
         self.sound = sound
         self.store = store
+        self.topicLibrary = topics
+        self.achievements = achievements
+        self.liveActivity = liveActivity
+        self.clock = clock
+        now = clock()
         activePresetID = library.selectedID
         restore()
         observePresetSelection()
@@ -54,6 +72,14 @@ final class TimerViewModel {
     var preset: TimerPreset { library.selected }
     var presets: [TimerPreset] { library.all }
     var duration: TimeInterval { preset.duration(for: phase) }
+    var topics: [GardenTopic] { topicLibrary.topics }
+    var selectedTopic: GardenTopic? { topicLibrary.selected }
+
+    /// Tomatoes harvested so far in the selected bed – or in the whole garden without a bed.
+    var gardenTomatoCount: Int {
+        guard let id = topicLibrary.selectedID else { return sessions.sessions.count }
+        return sessions.sessions.filter { $0.topicID == id }.count
+    }
 
     var remaining: TimeInterval {
         switch runState {
@@ -121,7 +147,7 @@ final class TimerViewModel {
 
     func start() {
         if phase == .focus, focusStartedAt == nil {
-            focusStartedAt = .now
+            focusStartedAt = clock()
         }
         run(for: remaining)
     }
@@ -130,7 +156,7 @@ final class TimerViewModel {
         guard case .running(let endDate) = runState else { return }
         stopTicking()
         notifications.cancelPending()
-        runState = .paused(remaining: max(0, endDate.timeIntervalSinceNow))
+        runState = .paused(remaining: max(0, endDate.timeIntervalSince(clock())))
         persist()
     }
 
@@ -180,9 +206,33 @@ final class TimerViewModel {
         library.select(preset.id)
     }
 
+    // MARK: Garden beds & badges
+
+    func selectTopic(_ id: UUID?) {
+        topicLibrary.select(id)
+    }
+
+    func newTopic() {
+        topicDraft = .blank()
+    }
+
+    /// Saves the edited bed and plants future tomatoes into the new bed.
+    func saveTopic(_ draft: TopicDraft) {
+        guard let topic = topicLibrary.save(draft) else { return }
+        topicDraft = nil
+        if draft.isNew { topicLibrary.select(topic.id) }
+    }
+
+    /// Closes the current celebration and shows the next one, if any.
+    func dismissCelebration() {
+        celebratedBadge = celebrationQueue.isEmpty ? nil : celebrationQueue.removeFirst()
+    }
+
     /// Call when the app returns to the foreground.
     func reconcile() {
-        now = .now
+        now = clock()
+        // Also (re)creates the Live Activity, which can only be started in the foreground.
+        defer { liveActivity.sync(liveActivitySnapshot()) }
         guard case .running(let endDate) = runState else { return }
         if endDate <= now {
             finishPhase(endedAt: endDate)
@@ -194,7 +244,7 @@ final class TimerViewModel {
     // MARK: - Engine
 
     private func run(for seconds: TimeInterval) {
-        now = .now
+        now = clock()
         let endDate = now.addingTimeInterval(seconds)
         runState = .running(endDate: endDate)
         notifications.schedulePhaseEnd(
@@ -224,7 +274,7 @@ final class TimerViewModel {
     }
 
     private func tick() {
-        now = .now
+        now = clock()
         if case .running(let endDate) = runState, endDate <= now {
             finishPhase(endedAt: endDate)
         }
@@ -234,7 +284,7 @@ final class TimerViewModel {
         stopTicking()
         // If the phase ended a while ago, the app was in the background:
         // the notification already informed the user, so don't chain phases.
-        let inForeground = Date.now.timeIntervalSince(endDate) < 2
+        let inForeground = clock().timeIntervalSince(endDate) < 2
         let finished = phase
 
         if finished == .focus {
@@ -242,10 +292,14 @@ final class TimerViewModel {
                 startDate: focusStartedAt ?? endDate.addingTimeInterval(-duration),
                 endDate: endDate,
                 focusDuration: duration,
-                presetName: preset.name
+                presetName: preset.name,
+                presetID: activePresetID,
+                roundInCycle: completedRounds + 1,
+                topicID: topicLibrary.selectedID
             ))
             completedRounds += 1
             focusStartedAt = nil
+            celebrate(achievements.claimNewlyUnlocked())
         }
 
         let next = phaseFollowing(finished, rounds: completedRounds)
@@ -258,6 +312,13 @@ final class TimerViewModel {
 
         let autoStart = next.isBreak ? settings.current.autoStartBreaks : settings.current.autoStartFocus
         transition(to: next, autoStart: autoStart && inForeground)
+    }
+
+    private func celebrate(_ badges: [BadgeKind]) {
+        celebrationQueue.append(contentsOf: badges)
+        if celebratedBadge == nil, !celebrationQueue.isEmpty {
+            celebratedBadge = celebrationQueue.removeFirst()
+        }
     }
 
     private func transition(to next: PomodoroPhase, autoStart: Bool) {
@@ -312,6 +373,50 @@ final class TimerViewModel {
                 focusStartedAt: focusStartedAt
             ),
             forKey: .timerSnapshot
+        )
+        liveActivity.sync(liveActivitySnapshot())
+    }
+
+    /// Live Activity content for the current state; `nil` when there is nothing in progress.
+    func liveActivitySnapshot() -> LiveActivitySnapshot? {
+        if isIdle && phase == .focus && completedRounds == 0 {
+            return nil
+        }
+
+        let current = clock()
+        let status: PomodoroActivityAttributes.ContentState.Status
+        let left: TimeInterval
+        var staleDate: Date?
+
+        switch runState {
+        case .running(let endDate):
+            status = .running
+            left = max(0, endDate.timeIntervalSince(current))
+            staleDate = endDate
+        case .paused(let remaining):
+            status = .paused
+            left = remaining
+        case .idle:
+            status = .waiting
+            left = duration
+        }
+
+        let endDate = current.addingTimeInterval(left)
+        return LiveActivitySnapshot(
+            attributes: PomodoroActivityAttributes(
+                presetName: preset.name,
+                totalRounds: preset.roundsUntilLongBreak
+            ),
+            state: PomodoroActivityAttributes.ContentState(
+                phase: phase,
+                status: status,
+                startDate: endDate.addingTimeInterval(-duration),
+                endDate: endDate,
+                remaining: left,
+                duration: duration,
+                completedRounds: completedRounds
+            ),
+            staleDate: staleDate
         )
     }
 
