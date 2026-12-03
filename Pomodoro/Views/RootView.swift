@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum AppTab: Hashable {
-    case timer, harvest, varieties, settings
+    case timer, garden, harvest, varieties, settings
 }
 
 struct RootView: View {
@@ -14,6 +14,9 @@ struct RootView: View {
         TabView(selection: $selectedTab) {
             Tab("Časovač", systemImage: "timer", value: AppTab.timer) {
                 TimerScreen(viewModel: container.timerViewModel)
+            }
+            Tab("Zahrada", systemImage: "camera.macro", value: AppTab.garden) {
+                GardenScreen(viewModel: container.gardenViewModel)
             }
             Tab("Sklizeň", systemImage: "basket.fill", value: AppTab.harvest) {
                 StatsScreen(viewModel: container.statsViewModel)

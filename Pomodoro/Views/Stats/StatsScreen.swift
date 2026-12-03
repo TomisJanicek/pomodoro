@@ -63,7 +63,19 @@ struct StatsScreen: View {
 
             if viewModel.hasHistory {
                 ForEach(viewModel.recentSessions) { session in
-                    SessionRow(session: session)
+                    SessionRow(session: session, topicName: viewModel.topicName(for: session))
+                        .contentShape(.rect)
+                        .contextMenu {
+                            Picker("Záhon", selection: Binding(
+                                get: { viewModel.topicID(of: session) },
+                                set: { viewModel.move(session, to: $0) }
+                            )) {
+                                Label("Bez záhonu", systemImage: "circle.dashed").tag(UUID?.none)
+                                ForEach(viewModel.topics) { topic in
+                                    Label(topic.name, systemImage: topic.symbol).tag(Optional(topic.id))
+                                }
+                            }
+                        }
                     if session.id != viewModel.recentSessions.last?.id {
                         Divider()
                     }

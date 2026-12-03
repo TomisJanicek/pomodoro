@@ -5,11 +5,13 @@ import Observation
 @Observable
 final class StatsViewModel {
     @ObservationIgnored private let log: SessionLog
+    @ObservationIgnored private let topicLibrary: TopicLibrary
     @ObservationIgnored private let settings: SettingsStore
     @ObservationIgnored private let calendar: Calendar
 
-    init(log: SessionLog, settings: SettingsStore, calendar: Calendar = .current) {
+    init(log: SessionLog, topics: TopicLibrary, settings: SettingsStore, calendar: Calendar = .current) {
         self.log = log
+        self.topicLibrary = topics
         self.settings = settings
         self.calendar = calendar
     }
@@ -41,18 +43,7 @@ final class StatsViewModel {
 
     /// Consecutive days (ending today or yesterday) with at least one harvested tomato.
     var streakDays: Int {
-        let days = Set(sessions.map { calendar.startOfDay(for: $0.endDate) })
-        var day = calendar.startOfDay(for: .now)
-        if !days.contains(day), let yesterday = calendar.date(byAdding: .day, value: -1, to: day) {
-            day = yesterday
-        }
-        var streak = 0
-        while days.contains(day) {
-            streak += 1
-            guard let previous = calendar.date(byAdding: .day, value: -1, to: day) else { break }
-            day = previous
-        }
-        return streak
+        HarvestAnalytics.currentStreak(sessions, now: .now, calendar: calendar)
     }
 
     var weeklyHarvest: [DailyHarvest] {
@@ -62,6 +53,23 @@ final class StatsViewModel {
             let count = sessions.filter { calendar.isDate($0.endDate, inSameDayAs: day) }.count
             return DailyHarvest(date: day, count: count)
         }
+    }
+
+    var topics: [GardenTopic] { topicLibrary.topics }
+
+    /// Moves one tomato to another bed (`nil` = no bed).
+    func move(_ session: FocusSession, to topicID: UUID?) {
+        log.assign([session.id], to: topicID)
+    }
+
+    /// Bed of a tomato, if it still exists.
+    func topicID(of session: FocusSession) -> UUID? {
+        session.topicID.flatMap(topicLibrary.topic(withID:))?.id
+    }
+
+    /// Name of the garden bed a tomato was grown for.
+    func topicName(for session: FocusSession) -> String? {
+        session.topicID.flatMap(topicLibrary.topic(withID:))?.name
     }
 
     var recentSessions: [FocusSession] {
